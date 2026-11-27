@@ -69,6 +69,60 @@ export type Database = {
         };
         Relationships: [];
       };
+      withdrawals: {
+        Row: {
+          id: string;
+          user_id: string;
+          withdrawal_date: string;
+          amount_qar: number;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          withdrawal_date: string;
+          amount_qar: number;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          withdrawal_date?: string;
+          amount_qar?: number;
+          note?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      side_incomes: {
+        Row: {
+          id: string;
+          user_id: string;
+          month: string;
+          amount_qar: number;
+          reason: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          month: string;
+          amount_qar: number;
+          reason: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          month?: string;
+          amount_qar?: number;
+          reason?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       exchange_rates: {
         Row: {
           id: string;
@@ -106,6 +160,7 @@ export type Database = {
           category: string;
           amount_qar: number;
           reason: string | null;
+          paid_from: "card" | "cash";
           created_at: string;
         };
         Insert: {
@@ -117,6 +172,7 @@ export type Database = {
           category: string;
           amount_qar: number;
           reason?: string | null;
+          paid_from?: "card" | "cash";
           created_at?: string;
         };
         Update: {
@@ -128,6 +184,7 @@ export type Database = {
           category?: string;
           amount_qar?: number;
           reason?: string | null;
+          paid_from?: "card" | "cash";
           created_at?: string;
         };
         Relationships: [];
@@ -262,6 +319,7 @@ export type Database = {
           person_id: string;
           kind: "taken" | "given";
           amount_pkr: number;
+          amount_qar: number | null;
           debt_date: string;
           note: string | null;
           created_at: string;
@@ -272,6 +330,7 @@ export type Database = {
           person_id: string;
           kind: "taken" | "given";
           amount_pkr: number;
+          amount_qar?: number | null;
           debt_date: string;
           note?: string | null;
           created_at?: string;
@@ -282,6 +341,7 @@ export type Database = {
           person_id?: string;
           kind?: "taken" | "given";
           amount_pkr?: number;
+          amount_qar?: number | null;
           debt_date?: string;
           note?: string | null;
           created_at?: string;
@@ -295,6 +355,7 @@ export type Database = {
           person_id: string;
           kind: "taken" | "given";
           amount_pkr: number;
+          amount_qar: number | null;
           paid_on: string;
           created_at: string;
         };
@@ -304,6 +365,7 @@ export type Database = {
           person_id: string;
           kind: "taken" | "given";
           amount_pkr: number;
+          amount_qar?: number | null;
           paid_on: string;
           created_at?: string;
         };
@@ -313,6 +375,7 @@ export type Database = {
           person_id?: string;
           kind?: "taken" | "given";
           amount_pkr?: number;
+          amount_qar?: number | null;
           paid_on?: string;
           created_at?: string;
         };
@@ -418,6 +481,11 @@ export type Database = {
           sent_qar: number;
           personal_savings_qar: number;
           family_savings_qar: number;
+          side_income_qar: number;
+          lent_qar: number;
+          lent_back_qar: number;
+          cash_expenses_qar: number;
+          withdrawn_qar: number;
         };
         Relationships: [];
       };

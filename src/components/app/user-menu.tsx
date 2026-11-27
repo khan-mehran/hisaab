@@ -39,7 +39,7 @@ export function UserMenu() {
         className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <Avatar className="size-9">
-          <AvatarFallback className="bg-primary text-sm font-semibold text-primary-foreground">
+          <AvatarFallback className="bg-aurora text-sm font-semibold text-primary-foreground">
             {initials(profile?.name)}
           </AvatarFallback>
         </Avatar>

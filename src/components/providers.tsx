@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegister } from "@/components/sw-register";
+import { AccentSync } from "@/components/accent-sync";
 
 /** App-wide client providers: theme, TanStack Query and toasts. */
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -23,6 +24,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={queryClient}>
         {children}
         <Toaster richColors position="top-center" />
+        <AccentSync />
         <ServiceWorkerRegister />
       </QueryClientProvider>
     </ThemeProvider>

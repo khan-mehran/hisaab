@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getRate, RATE_CACHE_TAG } from "@/lib/rates/get-rate";
-import { round2, toQar } from "@/lib/currency";
+import { formatMoney, round2, toPkr, toQar } from "@/lib/currency";
 import { nextPartQar } from "@/lib/calc/pools";
+import { lockedQarRate, qarPaymentPkr } from "@/lib/calc/debts";
 import { phoneToEmail, toE164 } from "@/lib/phone";
 import { DELETABLE, ENTITIES, type DeletableTable, type EntityInput, type EntityName } from "@/lib/entities";
 import { dbFail, fail, validationFail, type ActionResult } from "@/lib/action-result";
@@ -14,16 +15,22 @@ import { isHistorySection, type HistorySection } from "@/lib/history";
 import {
   allocationSchema,
   debtCreateSchema,
+  debtPaymentSchema,
   debtUpdateSchema,
   incomeSchema,
+  depositSchema,
+  withdrawalSchema,
   otherBatchSchema,
   personName,
   sendSchema,
   settingsSchema,
   type AllocationInput,
   type DebtCreateInput,
+  type DebtPaymentInput,
   type DebtUpdateInput,
   type IncomeInput,
+  type DepositInput,
+  type WithdrawalInput,
   type OtherBatchInput,
   type SendInput,
   type SettingsInput,
@@ -63,6 +70,7 @@ type LooseTable = {
   };
   delete(options?: { count: "exact" }): {
     eq(column: string, value: string): PromiseLike<{ error: import("@supabase/supabase-js").PostgrestError | null; count: number | null }>;
+    in(column: string, values: string[]): PromiseLike<{ error: import("@supabase/supabase-js").PostgrestError | null }>;
   };
 };
 
@@ -87,6 +95,18 @@ export async function saveEntity<E extends EntityName>(
   const table = s.supabase.from(entity) as unknown as LooseTable;
   const { error } = id ? await table.update(parsed.data).eq("id", id) : await table.insert(parsed.data);
   return error ? dbFail(error, `save ${entity}`) : { ok: true };
+}
+
+/** Permanently delete several rows of one table (History's "Delete all"). */
+export async function deleteEntities(table: DeletableTable, ids: string[]): Promise<ActionResult> {
+  if (!(DELETABLE as readonly string[]).includes(table)) return fail("Unknown record type.");
+  if (!ids.length || ids.length > 1000 || !ids.every((id) => uuid.safeParse(id).success)) return fail("Invalid records.");
+
+  const s = await session();
+  if (!s) return fail(SESSION_EXPIRED);
+
+  const { error } = await (s.supabase.from(table) as unknown as LooseTable).delete().in("id", ids);
+  return error ? dbFail(error, `delete many ${table}`) : { ok: true };
 }
 
 export async function deleteEntity(table: DeletableTable, id: string): Promise<ActionResult> {
@@ -236,8 +256,24 @@ export async function saveDebt(input: DebtCreateInput): Promise<SaveDebtResult> 
   const s = await session();
   if (!s) return fail(SESSION_EXPIRED);
 
-  const { person_id, person_name, ...debt } = parsed.data;
+  const { person_id, person_name, amount, currency, ...debt } = parsed.data;
   let personId = person_id;
+
+  // Debts are kept in PKR; other currencies are converted at today's rate.
+  // A QAR amount is also stored as typed (it comes out of the Qatar balance);
+  // a USD amount is kept in the note.
+  let amountPkr = amount;
+  if (currency !== "PKR") {
+    const rate = await getRate();
+    if (!rate) return fail("Exchange rate is unavailable right now. Enter the amount in PKR, or try again shortly.");
+    amountPkr = toPkr(amount, currency, rate);
+    if (currency === "USD") {
+      const entered = `Entered as ${formatMoney(amount, currency)} (1 USD = Rs ${round2(amountPkr / amount)})`;
+      const note = debt.note ? `${debt.note} · ${entered}` : entered;
+      if (note.length <= 500) debt.note = note;
+    }
+  }
+  const amountQar = currency === "QAR" ? round2(amount) : null;
 
   if (!personId) {
     const name = person_name!.replace(/\s+/g, " ").trim();
@@ -259,7 +295,9 @@ export async function saveDebt(input: DebtCreateInput): Promise<SaveDebtResult> 
     personId = created.id;
   }
 
-  const { error } = await s.supabase.from("debts").insert({ ...debt, person_id: personId });
+  const { error } = await s.supabase
+    .from("debts")
+    .insert({ ...debt, amount_pkr: amountPkr, amount_qar: amountQar, person_id: personId });
   return error ? dbFail(error, "insert debt") : { ok: true, data: { personId } };
 }
 
@@ -271,8 +309,66 @@ export async function updateDebt(id: string, input: DebtUpdateInput): Promise<Ac
   const s = await session();
   if (!s) return fail(SESSION_EXPIRED);
 
-  const { error } = await s.supabase.from("debts").update(parsed.data).eq("id", id);
+  const { data: debt, error: loadError } = await s.supabase
+    .from("debts")
+    .select("amount_pkr, amount_qar")
+    .eq("id", id)
+    .maybeSingle();
+  if (loadError) return dbFail(loadError, "load debt");
+  if (!debt) return fail("That entry no longer exists.");
+
+  // A QAR entry is edited in QAR and keeps the rate it was saved at.
+  const { amount, ...values } = parsed.data;
+  const amounts =
+    debt.amount_qar == null
+      ? { amount_pkr: amount }
+      : { amount_qar: round2(amount), amount_pkr: round2((amount * Number(debt.amount_pkr)) / Number(debt.amount_qar)) };
+
+  const { error } = await s.supabase.from("debts").update({ ...values, ...amounts }).eq("id", id);
   return error ? dbFail(error, "update debt") : { ok: true };
+}
+
+/**
+ * Record or edit a payment. Stored in PKR like the rest of the debt ledger.
+ * A QAR amount is also stored as typed: money received back for a debt you
+ * gave returns to the Qatar balance. It is valued at the rate the person's
+ * QAR debts were saved at, so paying back the same QAR clears the same PKR.
+ */
+export async function saveDebtPayment(input: DebtPaymentInput, id?: string): Promise<ActionResult> {
+  if (id !== undefined && !uuid.safeParse(id).success) return fail("Invalid record.");
+  const parsed = debtPaymentSchema.safeParse(input);
+  if (!parsed.success) return validationFail(parsed.error);
+
+  const s = await session();
+  if (!s) return fail(SESSION_EXPIRED);
+
+  const { amount, currency, ...values } = parsed.data;
+  let amountPkr = amount;
+
+  if (currency === "QAR") {
+    const [debts, payments] = await Promise.all([
+      s.supabase.from("debts").select("amount_pkr, amount_qar").eq("person_id", values.person_id).eq("kind", values.kind),
+      s.supabase.from("debt_payments").select("id, amount_pkr").eq("person_id", values.person_id).eq("kind", values.kind),
+    ]);
+    if (debts.error) return dbFail(debts.error, "load debts");
+    if (payments.error) return dbFail(payments.error, "load payments");
+
+    const rate = lockedQarRate(debts.data) ?? (await getRate())?.qarPkr;
+    if (!rate) return fail("Exchange rate is unavailable right now. Enter the amount in PKR, or try again shortly.");
+    const total = debts.data.reduce((sum, d) => sum + Number(d.amount_pkr), 0);
+    const paid = payments.data.reduce((sum, p) => sum + (p.id === id ? 0 : Number(p.amount_pkr)), 0);
+    amountPkr = qarPaymentPkr(amount, rate, round2(total - paid));
+  } else if (currency === "USD") {
+    const rate = await getRate();
+    if (!rate) return fail("Exchange rate is unavailable right now. Enter the amount in PKR, or try again shortly.");
+    amountPkr = toPkr(amount, currency, rate);
+  }
+
+  const row = { ...values, amount_pkr: amountPkr, amount_qar: currency === "QAR" ? round2(amount) : null };
+  const { error } = id
+    ? await s.supabase.from("debt_payments").update(row).eq("id", id)
+    : await s.supabase.from("debt_payments").insert(row);
+  return error ? dbFail(error, "save debt payment") : { ok: true };
 }
 
 export async function renamePerson(id: string, name: string): Promise<ActionResult> {
@@ -318,6 +414,38 @@ export async function saveIncome(input: IncomeInput): Promise<ActionResult> {
     { onConflict: "user_id,month" },
   );
   return error ? dbFail(error, "save income") : { ok: true };
+}
+
+/** Dashboard deposit: saves the month's salary (if given) and a side income (if ticked). */
+export async function saveDeposit(input: DepositInput): Promise<ActionResult> {
+  const parsed = depositSchema.safeParse(input);
+  if (!parsed.success) return validationFail(parsed.error);
+  const { month, salary, currency, has_side_income, side_amount_qar, side_reason } = parsed.data;
+
+  if (salary > 0) {
+    const saved = await saveIncome({ month, amount: salary, currency });
+    if (!saved.ok) return saved;
+  }
+  if (!has_side_income) return { ok: true };
+
+  const s = await session();
+  if (!s) return fail(SESSION_EXPIRED);
+  const { error } = await s.supabase
+    .from("side_incomes")
+    .insert({ month, amount_qar: side_amount_qar, reason: side_reason! });
+  return error ? dbFail(error, "save side income") : { ok: true };
+}
+
+/** Dashboard withdrawal: QAR moved from the card balance into cash in hand. */
+export async function saveWithdrawal(input: WithdrawalInput): Promise<ActionResult> {
+  const parsed = withdrawalSchema.safeParse(input);
+  if (!parsed.success) return validationFail(parsed.error);
+
+  const s = await session();
+  if (!s) return fail(SESSION_EXPIRED);
+  const { withdrawal_date, amount_qar, note } = parsed.data;
+  const { error } = await s.supabase.from("withdrawals").insert({ withdrawal_date, amount_qar, note: note || null });
+  return error ? dbFail(error, "save withdrawal") : { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +565,7 @@ export async function deleteAllData(): Promise<ActionResult> {
   // Children first; RLS limits each delete to the caller's rows.
   const tables = [
     "family_transfers", "debt_payments", "sends", "debts", "debt_people", "charity_entries",
-    "installments", "other_entries", "savings", "expenses", "incomes",
+    "installments", "other_entries", "savings", "expenses", "incomes", "side_incomes", "withdrawals",
   ] as const;
   for (const table of tables) {
     const { error } = await s.supabase.from(table).delete().eq("user_id", s.userId);

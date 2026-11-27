@@ -19,6 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { AccentPicker } from "@/components/app/accent-picker";
+import { InstallStatus } from "@/components/app/install-prompt";
 import { PageHeader } from "@/components/app/page-header";
 import { RateNote } from "@/components/app/rate-note";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -30,18 +32,24 @@ import { cn } from "@/lib/utils";
 
 export function SettingsView() {
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid gap-5">
       <PageHeader title="Settings" description="Preferences, exchange rate and your data." />
-      <PreferencesCard />
-      <RateCard />
-      <DangerCard />
+      {/* Wide screens: preferences on the left, rate and data actions in a side column. */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <PreferencesCard />
+        <div className="grid gap-5 lg:sticky lg:top-20">
+          <RateCard />
+          <DangerCard />
+        </div>
+      </div>
     </div>
   );
 }
 
-function Row({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+/** Label and control side by side; `stacked` keeps them on separate lines (side column). */
+function Row({ title, description, stacked, children }: { title: string; description: string; stacked?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={cn("flex flex-col gap-3", !stacked && "sm:flex-row sm:items-center sm:justify-between")}>
       <div>
         <p className="text-sm font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
@@ -94,7 +102,7 @@ function PreferencesCard() {
                 onClick={() => setTheme(t.value)}
                 className={cn(
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                  theme === t.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  theme === t.value ? "bg-aurora text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <t.icon className="size-3.5" /> {t.label}
@@ -102,6 +110,14 @@ function PreferencesCard() {
             ))}
           </div>
         </Row>
+        <Separator />
+        <div className="grid gap-3">
+          <div>
+            <p className="text-sm font-medium">Theme colour</p>
+            <p className="text-xs text-muted-foreground">Recolours the whole app on this device.</p>
+          </div>
+          <AccentPicker />
+        </div>
         <Separator />
         <Row title="Number format" description="How large amounts are grouped.">
           <SelectField
@@ -113,6 +129,10 @@ function PreferencesCard() {
             ]}
             className="w-52"
           />
+        </Row>
+        <Separator />
+        <Row title="Install app" description="Put Hisaab on your home screen and open it full-screen.">
+          <InstallStatus />
         </Row>
       </CardContent>
     </Card>
@@ -146,7 +166,7 @@ function RateCard() {
         <CardDescription>Live QAR → PKR market rate, cached for an hour.</CardDescription>
       </CardHeader>
       <CardContent>
-        <Row title="Current rate" description="Used for every new conversion. Saved sends keep the rate they were sent at.">
+        <Row stacked title="Current rate" description="Used for every new conversion. Saved sends keep the rate they were sent at.">
           <div className="flex items-center gap-3">
             <RateNote className="text-sm" />
             <Button variant="outline" size="sm" onClick={refresh} disabled={pending}>
@@ -171,13 +191,13 @@ function DangerCard() {
         <CardDescription>These actions can&apos;t be undone.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
-        <Row title="Delete all data" description="Removes salary, expenses, sends, debts, savings and every other entry. Your account stays.">
+        <Row stacked title="Delete all data" description="Removes salary, expenses, sends, debts, savings and every other entry. Your account stays.">
           <Button variant="destructive" onClick={() => setDialog("data")}>
             <DatabaseIcon /> Delete data
           </Button>
         </Row>
         <Separator />
-        <Row title="Delete account" description="Permanently deletes your account and all of its data.">
+        <Row stacked title="Delete account" description="Permanently deletes your account and all of its data.">
           <Button variant="destructive" onClick={() => setDialog("account")}>
             <UserXIcon /> Delete account
           </Button>

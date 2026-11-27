@@ -32,6 +32,11 @@ export function dbFail(error: PostgrestError, context: string): ActionResult<nev
       return fail("Some values aren't allowed. Please check the form.");
     case "42501":
       return fail("You don't have permission to do that.");
+    case "PGRST205": // table or column missing: a migration hasn't been run yet
+    case "PGRST204":
+    case "42703":
+    case "42P01":
+      return fail("The database needs an update before this can be saved.");
     default:
       return fail("Couldn't save. Please try again.");
   }

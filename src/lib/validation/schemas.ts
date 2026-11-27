@@ -65,6 +65,8 @@ export const EXPENSE_CATEGORIES = ["Room rent", "Transport", "Food", "Other"] as
 
 // ---------------------------------------------------------------------------
 
+export const PAID_FROM = ["card", "cash"] as const;
+
 export const expenseSchema = z
   .object({
     period: z.enum(["daily", "weekly", "monthly"]),
@@ -73,6 +75,7 @@ export const expenseSchema = z
     category: text("a category", 60),
     amount_qar: amount,
     reason: optionalText(500),
+    paid_from: z.enum(PAID_FROM, { error: "Choose card or cash" }).default("card"),
   })
   .superRefine((d, ctx) => {
     if (d.period === "weekly") {
@@ -140,31 +143,40 @@ export const personName = text("a name", 100);
 /**
  * New debt. Either an existing person (person_id, e.g. "Add more" on the
  * person page or after confirming "same person") or a name to look up/create.
+ * The amount may be typed in any currency; the server stores it in PKR.
  */
 export const debtCreateSchema = z
   .object({
     kind: z.enum(["taken", "given"]),
     debt_date: isoDate,
-    amount_pkr: amount,
+    amount,
+    currency: z.enum(CURRENCIES as ["QAR", "PKR", "USD"]).default("PKR"),
     note: optionalText(500),
     person_id: z.uuid().optional(),
     person_name: z.string().trim().max(100, { error: "Name is too long" }).optional(),
   })
   .refine((d) => d.person_id || d.person_name, { path: ["person_name"], error: "Enter a name" });
 
-/** Editing one debt entry (the person and kind stay the same). */
+/**
+ * Editing one debt entry (the person, kind and currency stay the same).
+ * The amount is in QAR for an entry made in QAR, otherwise in PKR.
+ */
 export const debtUpdateSchema = z.object({
   debt_date: isoDate,
-  amount_pkr: amount,
+  amount,
   note: optionalText(500),
 });
 
-/** A payment to (taken) or from (given) a person, across all their debts. */
+/**
+ * A payment to (taken) or from (given) a person, across all their debts.
+ * The amount may be typed in any currency; the server stores it in PKR.
+ */
 export const debtPaymentSchema = z.object({
   person_id: z.uuid(),
   kind: z.enum(["taken", "given"]),
   paid_on: isoDate,
-  amount_pkr: amount,
+  amount,
+  currency: z.enum(CURRENCIES as ["QAR", "PKR", "USD"]).default("PKR"),
 });
 
 export const installmentSchema = z.object({
@@ -201,6 +213,35 @@ export const incomeSchema = z.object({
   currency: z.enum(CURRENCIES as ["QAR", "PKR", "USD"]),
 });
 
+/**
+ * Dashboard deposit: the month's salary and/or a side income in QAR.
+ * The salary may be left blank when only side income is being added.
+ */
+export const depositSchema = z
+  .object({
+    month: monthDate,
+    salary: optionalAmount,
+    currency: z.enum(CURRENCIES as ["QAR", "PKR", "USD"]),
+    has_side_income: z.boolean(),
+    side_amount_qar: optionalAmount,
+    side_reason: z.string().trim().max(200, { error: "Reason is too long" }).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.has_side_income) {
+      if (v.side_amount_qar <= 0) ctx.addIssue({ code: "custom", path: ["side_amount_qar"], message: "Enter the side income" });
+      if (!v.side_reason) ctx.addIssue({ code: "custom", path: ["side_reason"], message: "Say where this income came from" });
+    } else if (v.salary <= 0) {
+      ctx.addIssue({ code: "custom", path: ["salary"], message: "Enter your salary" });
+    }
+  });
+
+/** Cash taken out of the card, always in QAR. */
+export const withdrawalSchema = z.object({
+  withdrawal_date: isoDate,
+  amount_qar: amount,
+  note: z.string().trim().max(200, { error: "Note is too long" }).optional(),
+});
+
 export const settingsSchema = z.object({
   salary_currency: z.enum(CURRENCIES as ["QAR", "PKR", "USD"]),
   number_locale: z.enum(["en-US", "en-IN"]),
@@ -209,8 +250,11 @@ export const settingsSchema = z.object({
 export type ExpenseInput = z.input<typeof expenseSchema>;
 export type DebtCreateInput = z.input<typeof debtCreateSchema>;
 export type DebtUpdateInput = z.input<typeof debtUpdateSchema>;
+export type DebtPaymentInput = z.input<typeof debtPaymentSchema>;
 export type SendInput = z.input<typeof sendSchema>;
 export type AllocationInput = z.input<typeof allocationSchema>;
 export type OtherBatchInput = z.input<typeof otherBatchSchema>;
 export type IncomeInput = z.input<typeof incomeSchema>;
+export type DepositInput = z.input<typeof depositSchema>;
+export type WithdrawalInput = z.input<typeof withdrawalSchema>;
 export type SettingsInput = z.input<typeof settingsSchema>;

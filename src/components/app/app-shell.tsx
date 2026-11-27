@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Desktop sidebar: full width, or an icon-only rail when collapsed. */}
         <aside
           className={cn(
-            "sticky top-0 hidden h-dvh shrink-0 overflow-hidden border-r bg-sidebar transition-[width] duration-200 lg:block",
+            "sticky top-0 hidden h-dvh shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 lg:block",
             collapsed ? "w-[4.5rem]" : "w-64",
           )}
         >
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile slide-in menu with the full sidebar */}
         <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-          <SheetContent side="left" className="w-72 bg-sidebar p-0 sm:max-w-72">
+          <SheetContent side="left" className="w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
             <SheetHeader className="sr-only">
               <SheetTitle>Menu</SheetTitle>
             </SheetHeader>
@@ -173,14 +173,17 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   return (
-    <div className={cn("flex h-full flex-col", collapsed ? "w-[4.5rem]" : "w-64")}>
-      <Brand className={cn("py-5", collapsed ? "justify-center px-0" : "px-5")} iconOnly={collapsed} onClick={onNavigate} />
-      <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto px-3" aria-label="Main">
+    <div className={cn("relative flex h-full flex-col overflow-hidden", collapsed ? "w-[4.5rem]" : "w-64")}>
+      {/* Soft glows, as on every dark panel. */}
+      <div aria-hidden className="pointer-events-none absolute -top-24 -left-24 size-72 rounded-full bg-glow/12 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -right-28 bottom-10 size-72 rounded-full bg-glow-2/8 blur-3xl" />
+      <Brand className={cn("relative py-5", collapsed ? "justify-center px-0" : "px-5")} iconOnly={collapsed} onClick={onNavigate} />
+      <nav className="relative flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto px-3" aria-label="Main">
         {NAV_ITEMS.map((item) => (
           <SideLink key={item.href} item={item} active={isActive(pathname, item.href)} iconOnly={collapsed} onClick={onNavigate} />
         ))}
       </nav>
-      <div className="space-y-0.5 border-t p-3">
+      <div className="relative space-y-0.5 border-t border-sidebar-border p-3">
         <SideLink item={{ href: "/profile", label: "Profile", icon: UserIcon }} active={pathname === "/profile"} iconOnly={collapsed} onClick={onNavigate} />
         <SideLink item={{ href: "/settings", label: "Settings", icon: SettingsIcon }} active={pathname === "/settings"} iconOnly={collapsed} onClick={onNavigate} />
       </div>
@@ -191,7 +194,7 @@ function SidebarContent({
 function Brand({ className, iconOnly, onClick }: { className?: string; iconOnly?: boolean; onClick?: () => void }) {
   return (
     <Link href="/" onClick={onClick} title={iconOnly ? "Hisaab" : undefined} className={cn("flex items-center gap-2.5", className)}>
-      <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-md shadow-primary/25">
+      <span className="flex size-8 items-center justify-center rounded-lg bg-aurora text-primary-foreground shadow-glow">
         <WalletIcon className="size-4" />
       </span>
       {!iconOnly && <span className="font-heading text-lg font-semibold tracking-tight whitespace-nowrap">Hisaab</span>}
@@ -222,7 +225,7 @@ function SideLink({
         "flex items-center gap-3 rounded-lg py-2 text-sm font-medium whitespace-nowrap transition-colors",
         iconOnly ? "justify-center px-0" : "px-3",
         active
-          ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+          ? "bg-aurora text-primary-foreground shadow-glow"
           : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
       )}
     >

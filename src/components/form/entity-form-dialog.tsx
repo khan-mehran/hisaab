@@ -20,7 +20,7 @@ import { MoneyInput } from "./money-input";
 import { SelectField, type Option } from "./select-field";
 import { CategoryField } from "./category-field";
 import { useMoney, useRate } from "@/lib/queries";
-import { parseAmount, qarToPkr, type Currency } from "@/lib/currency";
+import { CURRENCIES, parseAmount, qarToPkr, type Currency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 
 /** Declarative description of one form control. */
@@ -33,7 +33,14 @@ export type FieldDef = {
   placeholder?: string;
 } & (
   | { type: "text" | "date" | "month" }
-  | { type: "money"; currency: Currency; /** Show "≈ Rs …" under a QAR amount. */ convert?: boolean }
+  | {
+      type: "money";
+      currency: Currency;
+      /** Show "≈ Rs …" under a QAR amount. */
+      convert?: boolean;
+      /** Name of a form value holding the currency: adds a currency picker beside the amount. */
+      currencyField?: string;
+    }
   | { type: "select"; options: Option[] }
   | { type: "category"; presets: readonly string[] }
 );
@@ -116,11 +123,35 @@ export function EntityFormDialog<V extends FieldValues>({
                     {(f.type === "date" || f.type === "month") && (
                       <Input id={id} type={f.type} aria-invalid={!!error || undefined} className="h-10" {...register(f.name as never)} />
                     )}
-                    {f.type === "money" && (
+                    {f.type === "money" && !f.currencyField && (
                       <>
                         <MoneyInput id={id} currency={f.currency} invalid={!!error} {...register(f.name as never)} />
                         {f.convert && f.currency === "QAR" && <PkrHint qar={values?.[f.name]} />}
                       </>
+                    )}
+                    {f.type === "money" && f.currencyField && (
+                      <div className="flex gap-2">
+                        <div className="flex-1">
+                          <MoneyInput
+                            id={id}
+                            currency={(values?.[f.currencyField] as Currency | undefined) ?? f.currency}
+                            invalid={!!error}
+                            {...register(f.name as never)}
+                          />
+                        </div>
+                        <Controller
+                          control={control}
+                          name={f.currencyField as never}
+                          render={({ field }) => (
+                            <SelectField
+                              value={field.value ?? f.currency}
+                              onChange={field.onChange}
+                              options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+                              className="w-24"
+                            />
+                          )}
+                        />
+                      </div>
                     )}
                     {f.type === "select" && (
                       <Controller

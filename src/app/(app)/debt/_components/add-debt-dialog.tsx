@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Loader2Icon, UserCheckIcon } from "lucide-react";
@@ -19,40 +19,52 @@ import {
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/form/field";
 import { MoneyInput } from "@/components/form/money-input";
-import { useAction } from "@/lib/queries";
+import { SelectField } from "@/components/form/select-field";
+import { useAction, useMoney, useRate } from "@/lib/queries";
+import { CURRENCIES, parseAmount, toPkr, type Currency } from "@/lib/currency";
 import { saveDebt } from "../../actions";
 import { debtCreateSchema, type DebtCreateInput } from "@/lib/validation/schemas";
 import type { DebtKind } from "@/lib/calc/debts";
 import { todayISO } from "@/lib/dates";
-import { DEBT_TEXT } from "./debt-text";
+import { cn } from "@/lib/utils";
+import { DEBT_KINDS, DEBT_TEXT } from "./debt-text";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Side the dialog opens on; it can be switched inside the dialog. */
   kind: DebtKind;
   /** Adding more for a known person (person page): the name field is hidden. */
   person?: { id: string; name: string };
   /** Existing names, offered as suggestions while typing. */
   names?: string[];
-  onSaved?: (personId: string) => void;
+  onSaved?: (personId: string, kind: DebtKind) => void;
 };
 
 /**
  * Add a debt by name. If the name already exists the user is asked whether
  * it's the same person: Yes adds to that person, No asks for another name.
  */
-export function AddDebtDialog({ open, onOpenChange, kind, person, names = [], onSaved }: Props) {
-  const text = DEBT_TEXT[kind];
+export function AddDebtDialog({ open, onOpenChange, kind: initialKind, person, names = [], onSaved }: Props) {
   const listId = useId();
   const save = useAction(saveDebt);
   const [confirm, setConfirm] = useState<{ personId: string; name: string; values: DebtCreateInput } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const blank = (): DebtCreateInput => ({ kind, debt_date: todayISO(), person_name: "", amount_pkr: "", note: "" });
-  const { register, handleSubmit, reset, setError, setFocus, formState: { errors, isSubmitting } } = useForm<DebtCreateInput>({
+  const blank = (): DebtCreateInput => ({ kind: initialKind, debt_date: todayISO(), person_name: "", amount: "", currency: "PKR", note: "" });
+  const { register, handleSubmit, reset, setError, setFocus, setValue, control, formState: { errors, isSubmitting } } = useForm<DebtCreateInput>({
     resolver: zodResolver(debtCreateSchema, undefined, { raw: true }),
     defaultValues: blank(),
   });
+  const [amount, currency, chosenKind] = useWatch({ control, name: ["amount", "currency", "kind"] });
+  // The side is part of the form, so what is saved is always what the dialog shows.
+  const kind: DebtKind = chosenKind ?? initialKind;
+  const text = DEBT_TEXT[kind];
+  const cur = (currency ?? "PKR") as Currency;
+  const { data: rate } = useRate();
+  const money = useMoney();
+  const typed = parseAmount(amount);
+  const pkr = rate && cur !== "PKR" && Number.isFinite(typed) && typed > 0 ? toPkr(typed, cur, rate) : null;
 
   useEffect(() => {
     if (open) reset({ ...blank(), person_id: person?.id });
@@ -62,7 +74,7 @@ export function AddDebtDialog({ open, onOpenChange, kind, person, names = [], on
   const finish = (personId: string) => {
     toast.success(`${text.debtEntry} amount saved`);
     onOpenChange(false);
-    onSaved?.(personId);
+    onSaved?.(personId, kind);
   };
 
   const submit = handleSubmit(async (values) => {
@@ -106,15 +118,54 @@ export function AddDebtDialog({ open, onOpenChange, kind, person, names = [], on
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} noValidate className="grid gap-4">
+            <div role="radiogroup" aria-label="Debt type" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              {DEBT_KINDS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={k === kind}
+                  onClick={() => setValue("kind", k)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                    k === kind ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {k === "taken" ? "Taken (I borrowed)" : "Given (I lent)"}
+                </button>
+              ))}
+            </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2 sm:col-span-1">
+              <div className="col-span-2">
                 <Field label="Date" htmlFor="debt_date" error={errors.debt_date?.message}>
                   <Input id="debt_date" type="date" className="h-10" {...register("debt_date")} />
                 </Field>
               </div>
-              <div className="col-span-2 sm:col-span-1">
-                <Field label="Amount" htmlFor="amount_pkr" error={errors.amount_pkr?.message}>
-                  <MoneyInput id="amount_pkr" currency="PKR" invalid={!!errors.amount_pkr} {...register("amount_pkr")} />
+              <div className="col-span-2">
+                <Field label="Amount" htmlFor="debt_amount" error={errors.amount?.message}>
+                  <div className="flex gap-2">
+                    <div className="flex-1">
+                      <MoneyInput id="debt_amount" currency={cur} invalid={!!errors.amount} {...register("amount")} />
+                    </div>
+                    <SelectField
+                      value={cur}
+                      onChange={(v) => setValue("currency", v as Currency)}
+                      options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+                      className="w-24"
+                    />
+                  </div>
+                  {cur !== "PKR" && (
+                    <p className="text-xs text-muted-foreground num">
+                      {pkr != null ? (
+                        <>
+                          ≈ <span className="font-medium text-foreground">{money.pkr(pkr)}</span> ·{" "}
+                        </>
+                      ) : null}
+                      {cur === "QAR" && kind === "given"
+                        ? "Deducted from your dashboard balance."
+                        : "Saved in PKR at today's rate."}
+                    </p>
+                  )}
                 </Field>
               </div>
             </div>

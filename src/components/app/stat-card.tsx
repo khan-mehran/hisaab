@@ -7,7 +7,7 @@ type Props = {
   title: string;
   icon: LucideIcon;
   children: React.ReactNode;
-  /** "primary" renders the maroon highlight card (e.g. Balance). */
+  /** "primary" renders the violet highlight card (e.g. Balance). */
   tone?: "default" | "primary";
   footer?: React.ReactNode;
   /** Small control shown at the right of the title row (e.g. a show/hide toggle). */
@@ -24,7 +24,7 @@ export function StatCard({ title, icon: Icon, children, tone = "default", footer
       className={cn(
         "gap-3 p-4",
         primary &&
-          "bg-gradient-to-br from-primary to-[color-mix(in_oklch,var(--primary),black_25%)] text-primary-foreground ring-0 shadow-lg shadow-primary/20",
+          "bg-aurora text-primary-foreground ring-0 shadow-lg shadow-[color-mix(in_srgb,var(--btn-to)_30%,transparent)]",
         className,
       )}
     >

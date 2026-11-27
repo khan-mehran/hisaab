@@ -70,6 +70,15 @@ function fieldsFor(period: Period): FieldDef[] {
     ...dates,
     { name: "category", label: "Category", type: "category", presets: EXPENSE_CATEGORIES },
     { name: "amount_qar", label: "Amount", type: "money", currency: "QAR", convert: true },
+    {
+      name: "paid_from",
+      label: "Paid from",
+      type: "select",
+      options: [
+        { value: "card", label: "Balance (card)" },
+        { value: "cash", label: "Cash" },
+      ],
+    },
     { name: "reason", label: "Reason", type: "text", placeholder: "Optional note" },
   ];
 }
@@ -85,6 +94,7 @@ function defaultsFor(period: Period, month: string): ExpenseInput {
     category: "",
     amount_qar: "",
     reason: "",
+    paid_from: "card",
   };
 }
 
@@ -96,6 +106,7 @@ function toForm(e: Expense): ExpenseInput {
     category: e.category,
     amount_qar: String(Number(e.amount_qar)),
     reason: e.reason ?? "",
+    paid_from: e.paid_from ?? "card",
   };
 }
 
@@ -178,6 +189,9 @@ function ExpenseTab({ period }: { period: Period }) {
                   </TableCell>
                   <TableCell>
                     <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">{r.category}</span>
+                    {r.paid_from === "cash" && (
+                      <span className="ml-1.5 rounded-md bg-success/15 px-2 py-0.5 text-xs font-medium text-success">Cash</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right font-medium">
                     <Money value={Number(r.amount_qar)} currency="QAR" />

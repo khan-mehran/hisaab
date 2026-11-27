@@ -3,8 +3,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
-const MAROON = "#6e1423";
-const MAROON_DARK = "#4a0d18";
+const VIOLET = "#7048fb";
+const VIOLET_DARK = "#4f25e0";
 const WALLET = [
   "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1",
   "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
@@ -23,8 +23,8 @@ function svg({ radius, glyph }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${MAROON}"/>
-      <stop offset="1" stop-color="${MAROON_DARK}"/>
+      <stop offset="0" stop-color="${VIOLET}"/>
+      <stop offset="1" stop-color="${VIOLET_DARK}"/>
     </linearGradient>
   </defs>
   <rect width="${size}" height="${size}" rx="${size * radius}" fill="url(#bg)"/>

@@ -9,6 +9,8 @@ export type DebtLike = {
   person_id: string;
   kind: DebtKind;
   amount_pkr: number;
+  /** Set when the debt was entered in QAR. */
+  amount_qar?: number | null;
   debt_date: string;
   created_at?: string;
 };
@@ -18,6 +20,8 @@ export type PaymentLike = {
   person_id: string;
   kind: DebtKind;
   amount_pkr: number;
+  /** Set when the payment was entered in QAR. */
+  amount_qar?: number | null;
   paid_on: string;
   created_at?: string;
 };
@@ -108,8 +112,8 @@ export function summarizePeople<P extends PersonLike>(
 }
 
 export type LedgerEntry =
-  | { type: "debt"; id: string; date: string; amount: number; balance: number; note?: string | null }
-  | { type: "payment"; id: string; date: string; amount: number; balance: number };
+  | { type: "debt"; id: string; date: string; amount: number; qar: number | null; balance: number; note?: string | null }
+  | { type: "payment"; id: string; date: string; amount: number; qar: number | null; balance: number };
 
 /**
  * Chronological history with one person for a kind: every debt (+) and
@@ -122,14 +126,15 @@ export function personLedger(
   personId: string,
   kind: DebtKind,
 ): LedgerEntry[] {
-  type Item = { type: "debt" | "payment"; id: string; date: string; amount: number; created: string; note?: string | null };
+  type Item = { type: "debt" | "payment"; id: string; date: string; amount: number; qar: number | null; created: string; note?: string | null };
+  const qarOf = (v: number | null | undefined) => (v == null ? null : Number(v));
   const items: Item[] = [
     ...debts
       .filter((d) => d.person_id === personId && d.kind === kind)
-      .map((d) => ({ type: "debt" as const, id: d.id, date: d.debt_date, amount: Number(d.amount_pkr), created: d.created_at ?? "", note: d.note })),
+      .map((d) => ({ type: "debt" as const, id: d.id, date: d.debt_date, amount: Number(d.amount_pkr), qar: qarOf(d.amount_qar), created: d.created_at ?? "", note: d.note })),
     ...payments
       .filter((p) => p.person_id === personId && p.kind === kind)
-      .map((p) => ({ type: "payment" as const, id: p.id, date: p.paid_on, amount: Number(p.amount_pkr), created: p.created_at ?? "" })),
+      .map((p) => ({ type: "payment" as const, id: p.id, date: p.paid_on, amount: Number(p.amount_pkr), qar: qarOf(p.amount_qar), created: p.created_at ?? "" })),
   ];
 
   items.sort(
@@ -143,9 +148,34 @@ export function personLedger(
   return items.map((i) => {
     balance = round2(balance + (i.type === "debt" ? i.amount : -i.amount));
     return i.type === "debt"
-      ? { type: "debt", id: i.id, date: i.date, amount: i.amount, balance, note: i.note }
-      : { type: "payment", id: i.id, date: i.date, amount: i.amount, balance };
+      ? { type: "debt", id: i.id, date: i.date, amount: i.amount, qar: i.qar, balance, note: i.note }
+      : { type: "payment", id: i.id, date: i.date, amount: i.amount, qar: i.qar, balance };
   });
+}
+
+/**
+ * Rate (PKR per QAR) at which a person's QAR debts were saved: their PKR
+ * total over their QAR total. Null when none of the debts were in QAR.
+ * QAR payments use it, so paying back the same QAR clears the same PKR.
+ */
+export function lockedQarRate(debts: { amount_pkr: number; amount_qar?: number | null }[]): number | null {
+  let pkr = 0;
+  let qar = 0;
+  for (const d of debts) {
+    if (d.amount_qar == null) continue;
+    pkr += Number(d.amount_pkr);
+    qar += Number(d.amount_qar);
+  }
+  return qar > 0 ? pkr / qar : null;
+}
+
+/**
+ * PKR value of a QAR payment. A result within Rs 1 of what is remaining is
+ * treated as paying it off, so rounding never leaves a few paisa behind.
+ */
+export function qarPaymentPkr(qar: number, rate: number, remainingPkr: number): number {
+  const pkr = round2(qar * rate);
+  return Math.abs(pkr - remainingPkr) < 1 ? round2(remainingPkr) : pkr;
 }
 
 /** Existing person with the same name, ignoring case and extra spaces. */

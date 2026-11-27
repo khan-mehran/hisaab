@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPersonByName, personLedger, summarizePeople, validatePayment } from "./debts";
+import { findPersonByName, lockedQarRate, personLedger, qarPaymentPkr, summarizePeople, validatePayment } from "./debts";
 
 const people = [
   { id: "p1", name: "Hamza Friend" },
@@ -110,5 +110,42 @@ describe("validatePayment", () => {
 
   it("rejects payments on a cleared debt", () => {
     expect(validatePayment(0, 10)).toMatch(/already cleared/);
+  });
+});
+
+describe("QAR debts", () => {
+  it("has no locked rate without QAR debts", () => {
+    expect(lockedQarRate([{ amount_pkr: 5000 }, { amount_pkr: 100, amount_qar: null }])).toBeNull();
+  });
+
+  it("locks the rate the QAR debts were saved at, ignoring PKR debts", () => {
+    expect(lockedQarRate([{ amount_pkr: 15480, amount_qar: 200 }, { amount_pkr: 9000 }])).toBeCloseTo(77.4);
+    expect(lockedQarRate([{ amount_pkr: 15480, amount_qar: 200 }, { amount_pkr: 7800, amount_qar: 100 }])).toBeCloseTo(77.6);
+  });
+
+  it("acceptance: 200 QAR lent is cleared by 200 QAR back, in one go or in parts", () => {
+    const rate = lockedQarRate([{ amount_pkr: 15480.5, amount_qar: 200 }])!;
+    expect(qarPaymentPkr(200, rate, 15480.5)).toBe(15480.5);
+
+    let remaining = 15480.5;
+    for (const part of [66.67, 66.67, 66.66]) {
+      remaining = Math.round((remaining - qarPaymentPkr(part, rate, remaining)) * 100) / 100;
+    }
+    expect(remaining).toBe(0);
+  });
+
+  it("does not snap a payment that is clearly less or more than what remains", () => {
+    expect(qarPaymentPkr(100, 77.4, 15480)).toBe(7740);
+    expect(qarPaymentPkr(300, 77.4, 15480)).toBe(23220);
+  });
+
+  it("carries the QAR amount into the ledger", () => {
+    const ledger = personLedger(
+      [{ ...debt("d1", "p1", 15480, "2026-11-01", "given"), amount_qar: 200 }],
+      [{ ...pay("x1", "p1", 7740, "2026-11-10", "given"), amount_qar: 100 }, pay("x2", "p1", 1000, "2026-11-12", "given")],
+      "p1",
+      "given",
+    );
+    expect(ledger.map((e) => e.qar)).toEqual([200, 100, null]);
   });
 });

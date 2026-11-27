@@ -1,14 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeftIcon, ChevronRightIcon, HistoryIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, HistoryIcon, Trash2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/app/page-header";
 import { AmountStack, Money } from "@/components/app/amount";
 import { TableEmpty, TableError, TableSkeleton } from "@/components/app/table-states";
+import { RowActions } from "@/components/app/row-actions";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import {
+  useAction,
   useAllExpenses,
   useCharity,
   useClearedAt,
@@ -23,12 +28,18 @@ import { qarToPkr, round2, type Currency } from "@/lib/currency";
 import { formatDate, formatDayMonth, ISO_MONTH, monthLabel } from "@/lib/dates";
 import { HISTORY_SECTIONS, isCleared, isHistorySection, type HistorySection } from "@/lib/history";
 import type { Tables } from "@/lib/database.types";
+import type { DeletableTable } from "@/lib/entities";
+import { deleteEntities, deleteEntity } from "../actions";
 
 type Column<R> = { header: string; className?: string; cell: (row: R) => React.ReactNode };
 
 /** One table of a section's history, already cut down to cleared entries. */
 type HistoryTable = {
   title: string;
+  /** Database table the rows are deleted from. */
+  table: DeletableTable;
+  /** Extra warning shown before deleting, e.g. what else goes with the row. */
+  deleteNote?: string;
   currency: Currency;
   isLoading: boolean;
   error: Error | null;
@@ -41,10 +52,12 @@ type Query<R> = { data?: R[]; isLoading: boolean; error: Error | null };
 function buildTable<R extends { id: string; created_at: string }>(
   query: Query<R>,
   clearedAt: string | null,
-  def: { title: string; currency: Currency; dateOf: (row: R) => string; amountOf: (row: R) => number; columns: Column<R>[] },
+  def: { title: string; table: DeletableTable; deleteNote?: string; currency: Currency; dateOf: (row: R) => string; amountOf: (row: R) => number; columns: Column<R>[] },
 ): HistoryTable {
   return {
     title: def.title,
+    table: def.table,
+    deleteNote: def.deleteNote,
     currency: def.currency,
     isLoading: query.isLoading,
     error: query.error,
@@ -100,6 +113,7 @@ const VIEWS: Record<HistorySection, (props: ViewProps) => React.ReactNode> = {
 function ExpensesHistory(props: ViewProps) {
   const table = buildTable(useAllExpenses(), useClearedAt(props.section), {
     title: "Expenses",
+    table: "expenses",
     currency: "QAR",
     dateOf: (r) => r.date_from,
     amountOf: (r) => Number(r.amount_qar),
@@ -142,6 +156,8 @@ function SentHistory(props: ViewProps) {
   const clearedAt = useClearedAt(props.section);
   const sends = buildTable(useSends(), clearedAt, {
     title: "Sends",
+    table: "sends",
+    deleteNote: "Family transfers made from a deleted send are deleted too.",
     currency: "PKR",
     dateOf: (s) => s.sent_date,
     amountOf: (s) => pkrOf(s, s.amount_qar),
@@ -164,6 +180,7 @@ function SentHistory(props: ViewProps) {
   });
   const family = buildTable(useFamilyTransfers(), clearedAt, {
     title: "Family",
+    table: "family_transfers",
     currency: "PKR",
     dateOf: (t) => t.transfer_date,
     amountOf: (t) => Number(t.amount_pkr),
@@ -179,6 +196,7 @@ function SentHistory(props: ViewProps) {
 function CharityHistory(props: ViewProps) {
   const table = buildTable(useCharity(), useClearedAt(props.section), {
     title: "Charity",
+    table: "charity_entries",
     currency: "PKR",
     dateOf: (r) => r.entry_date,
     amountOf: (r) => Number(r.amount_pkr),
@@ -195,6 +213,7 @@ function CharityHistory(props: ViewProps) {
 function InstallmentsHistory(props: ViewProps) {
   const table = buildTable(useInstallments(), useClearedAt(props.section), {
     title: "Installments",
+    table: "installments",
     currency: "PKR",
     dateOf: (r) => r.entry_date,
     amountOf: (r) => Number(r.amount_pkr),
@@ -211,6 +230,7 @@ function InstallmentsHistory(props: ViewProps) {
 function OthersHistory(props: ViewProps) {
   const table = buildTable(useOthers(), useClearedAt(props.section), {
     title: "Others",
+    table: "other_entries",
     currency: "PKR",
     dateOf: (r) => r.entry_date,
     amountOf: (r) => Number(r.amount_pkr),
@@ -226,6 +246,7 @@ function OthersHistory(props: ViewProps) {
 function SavingsHistory({ kind, ...props }: ViewProps & { kind: Tables<"savings">["kind"] }) {
   const table = buildTable(useSavings(kind), useClearedAt(props.section), {
     title: "Savings",
+    table: "savings",
     currency: "QAR",
     dateOf: (r) => r.saved_date,
     amountOf: (r) => Number(r.amount_qar),
@@ -343,9 +364,14 @@ function MonthList({ base, tables }: { base: string; tables: HistoryTable[] }) {
   );
 }
 
-/** One month's entries for one table (read-only). */
+/** One month's entries for one table, each deletable for good. */
 function MonthTable({ table, rows }: { table: HistoryTable; rows: HistoryTable["rows"] }) {
-  const cols = table.columns.length;
+  const cols = table.columns.length + 1;
+  const removeOne = useAction(deleteEntity, "Entry deleted");
+  const removeAll = useAction(deleteEntities, "Entries deleted");
+  const [confirmAll, setConfirmAll] = useState(false);
+  const warning = `It's removed for good, including from your dashboard totals.${table.deleteNote ? ` ${table.deleteNote}` : ""} This can't be undone.`;
+
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="flex flex-row items-center justify-between gap-3 border-b py-4">
@@ -355,13 +381,29 @@ function MonthTable({ table, rows }: { table: HistoryTable; rows: HistoryTable["
             {rows.length} {rows.length === 1 ? "entry" : "entries"}
           </CardDescription>
         </div>
-        <div className="text-right">
-          <p className="text-xs text-muted-foreground">Total</p>
-          <p className="text-lg font-semibold tracking-tight">
-            <Money value={sum(rows)} currency={table.currency} />
-          </p>
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <p className="text-xs text-muted-foreground">Total</p>
+            <p className="text-lg font-semibold tracking-tight">
+              <Money value={sum(rows)} currency={table.currency} />
+            </p>
+          </div>
+          {rows.length > 0 && (
+            <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmAll(true)}>
+              <Trash2Icon /> Delete all
+            </Button>
+          )}
         </div>
       </CardHeader>
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title={`Delete all ${rows.length} ${rows.length === 1 ? "entry" : "entries"}?`}
+        description={warning}
+        confirmLabel="Delete all"
+        typeToConfirm="DELETE"
+        onConfirm={() => removeAll.mutateAsync([table.table, rows.map((r) => r.id)]).then(() => true, () => false)}
+      />
       <Table>
         <TableHeader>
           <TableRow>
@@ -370,6 +412,7 @@ function MonthTable({ table, rows }: { table: HistoryTable; rows: HistoryTable["
                 {c.header}
               </TableHead>
             ))}
+            <TableHead className="w-10" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -387,6 +430,13 @@ function MonthTable({ table, rows }: { table: HistoryTable; rows: HistoryTable["
                     {cell}
                   </TableCell>
                 ))}
+                <TableCell>
+                  <RowActions
+                    deleteTitle="Delete this entry for good?"
+                    deleteDescription={warning}
+                    onDelete={() => removeOne.mutateAsync([table.table, r.id]).then(() => true, () => false)}
+                  />
+                </TableCell>
               </TableRow>
             ))
           )}

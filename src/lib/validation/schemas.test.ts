@@ -82,16 +82,20 @@ describe("debt schemas", () => {
   const person = "6f1c1a8e-3c4b-4b8e-9a51-2f0c3f5d7a10";
 
   it("payments need a person, kind and positive amount", () => {
-    const ok = { person_id: person, kind: "taken", paid_on: "2026-11-03", amount_pkr: "20000" };
-    expect(debtPaymentSchema.parse(ok).amount_pkr).toBe(20000);
+    const ok = { person_id: person, kind: "taken", paid_on: "2026-11-03", amount: "20000" };
+    expect(debtPaymentSchema.parse(ok)).toMatchObject({ amount: 20000, currency: "PKR" });
+    expect(debtPaymentSchema.parse({ ...ok, currency: "QAR" }).currency).toBe("QAR");
     expect(debtPaymentSchema.safeParse({ ...ok, person_id: "1" }).success).toBe(false);
     expect(debtPaymentSchema.safeParse({ ...ok, kind: "lent" }).success).toBe(false);
-    expect(debtPaymentSchema.safeParse({ ...ok, amount_pkr: "0" }).success).toBe(false);
+    expect(debtPaymentSchema.safeParse({ ...ok, amount: "0" }).success).toBe(false);
   });
 
   it("a new debt needs a name or an existing person", () => {
-    const base = { kind: "taken", debt_date: "2026-10-01", amount_pkr: "50000" };
+    const base = { kind: "taken", debt_date: "2026-10-01", amount: "50000" };
     expect(debtCreateSchema.safeParse({ ...base, person_name: "Hamza" }).success).toBe(true);
+    expect(debtCreateSchema.parse({ ...base, person_name: "Hamza" }).currency).toBe("PKR");
+    expect(debtCreateSchema.parse({ ...base, currency: "QAR", person_name: "Hamza" }).currency).toBe("QAR");
+    expect(debtCreateSchema.safeParse({ ...base, currency: "EUR", person_name: "Hamza" }).success).toBe(false);
     expect(debtCreateSchema.safeParse({ ...base, person_id: person }).success).toBe(true);
     expect(debtCreateSchema.safeParse({ ...base, person_name: "  " }).success).toBe(false);
     expect(debtCreateSchema.safeParse(base).success).toBe(false);

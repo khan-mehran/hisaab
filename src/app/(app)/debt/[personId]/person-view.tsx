@@ -91,7 +91,7 @@ export function PersonView() {
         <BackLink />
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-aurora text-lg font-semibold text-primary-foreground">
               {person.name.charAt(0).toUpperCase()}
             </span>
             <div className="min-w-0">
@@ -282,6 +282,7 @@ function PersonSide({
                 </TableCell>
                 <TableCell className={cn("text-right font-medium num", isDebt ? "" : "text-success")}>
                   {isDebt ? "+" : "−"} {money.pkr(e.amount)}
+                  {e.qar != null && <p className="text-xs font-normal text-muted-foreground">{money.qar(e.qar)}</p>}
                 </TableCell>
                 <TableCell className={cn("text-right font-semibold num", e.balance === 0 && "text-success")}>{money.pkr(e.balance)}</TableCell>
                 <TableCell>
@@ -313,6 +314,7 @@ function PersonSide({
         kind={kind}
         remaining={row.remaining}
         poolRemaining={pool.remaining}
+        debts={data.debts.filter((d) => d.person_id === person.id && d.kind === kind)}
         editing={editingPayment}
       />
 
@@ -323,12 +325,13 @@ function PersonSide({
         schema={debtUpdateSchema}
         fields={[
           { name: "debt_date", label: "Date", type: "date", half: true },
-          { name: "amount_pkr", label: "Amount", type: "money", currency: "PKR", half: true },
+          // An entry made in QAR is edited in QAR; its PKR value follows at the saved rate.
+          { name: "amount", label: "Amount", type: "money", currency: editingDebt?.amount_qar != null ? "QAR" : "PKR", half: true },
           { name: "note", label: "Note", type: "text", placeholder: "Optional" },
         ]}
         defaultValues={{
           debt_date: editingDebt?.debt_date ?? "",
-          amount_pkr: editingDebt ? String(Number(editingDebt.amount_pkr)) : "",
+          amount: editingDebt ? String(Number(editingDebt.amount_qar ?? editingDebt.amount_pkr)) : "",
           note: editingDebt?.note ?? "",
         }}
         onSubmit={(v) => update.mutateAsync([editingDebt!.id, v]).then(() => true, () => false)}

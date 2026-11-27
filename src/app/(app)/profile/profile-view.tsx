@@ -193,7 +193,7 @@ function IncomeCard() {
     <Card id="income" className="scroll-mt-20">
       <CardHeader>
         <SectionTitle icon={BanknoteIcon}>Income</SectionTitle>
-        <CardDescription>Your salary applies from the chosen month until you change it.</CardDescription>
+        <CardDescription>The salary you received for each month. Every salary adds to your balance.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
         <form
@@ -203,7 +203,7 @@ function IncomeCard() {
             await save.mutateAsync([values]).catch(() => {});
           })}
         >
-          <Field label="Applies from" htmlFor="month" error={errors.month?.message}>
+          <Field label="Month" htmlFor="month" error={errors.month?.message}>
             <Input id="month" type="month" max={currentMonth()} className="h-10" {...register("month")} />
           </Field>
           <Field label="Salary" htmlFor="amount" error={errors.amount?.message}>

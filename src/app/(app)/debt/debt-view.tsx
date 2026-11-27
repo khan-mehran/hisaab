@@ -20,9 +20,17 @@ import { DEBT_TEXT } from "./_components/debt-text";
 import { useDebtData } from "./_components/use-debt-data";
 import { SummaryFigure } from "./_components/summary-figure";
 
+// The tab last used, kept while moving between pages so coming back from a
+// person doesn't silently switch to Taken.
+let lastKind: DebtKind = "taken";
+
 export function DebtView() {
   const router = useRouter();
-  const [kind, setKind] = useState<DebtKind>("taken");
+  const [kind, setKindState] = useState<DebtKind>(() => lastKind);
+  const setKind = (next: DebtKind) => {
+    lastKind = next;
+    setKindState(next);
+  };
   const [adding, setAdding] = useState(false);
   const { status, allocatedQar, loading } = usePool("debt");
   const data = useDebtData();
@@ -71,7 +79,10 @@ export function DebtView() {
         onOpenChange={setAdding}
         kind={kind}
         names={data.people.map((p) => p.name)}
-        onSaved={(personId) => router.push(`/debt/${personId}`)}
+        onSaved={(personId, savedKind) => {
+          setKind(savedKind);
+          router.push(`/debt/${personId}`);
+        }}
       />
     </div>
   );

@@ -7,6 +7,8 @@ import {
   BanknoteIcon,
   EyeIcon,
   EyeOffIcon,
+  MinusIcon,
+  PlusIcon,
   VaultIcon,
   ReceiptIcon,
   ScaleIcon,
@@ -21,14 +23,18 @@ import { AmountStack } from "@/components/app/amount";
 import { MonthPicker, useSelectedMonth } from "@/components/app/month-context";
 import { RateNote } from "@/components/app/rate-note";
 import { useIncomes, useMoney, useMonthlyTotalsRange, useProfile, useRate } from "@/lib/queries";
-import { computeBalance, computeZakat, salaryForMonth, sumTotals, type MonthTotals } from "@/lib/calc/balance";
+import { computeBalance, computeCash, computeZakat, depositedSalaries, salaryForMonth, sumTotals, type MonthTotals } from "@/lib/calc/balance";
 import { qarToPkr } from "@/lib/currency";
 import { monthLabel, shortMonthLabel } from "@/lib/dates";
+import { DepositDialog } from "./deposit-dialog";
+import { WithdrawDialog } from "./withdraw-dialog";
 
 const SALARY_VISIBLE_KEY = "salary-visible";
 
 export function DashboardView() {
   const [month] = useSelectedMonth();
+  const [depositOpen, setDepositOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
   // Salary is hidden until revealed; the choice is remembered on this device.
   const [salaryVisible, setSalaryVisible] = useState(false);
   useEffect(() => {
@@ -54,13 +60,15 @@ export function DashboardView() {
   const salaryQar = income ? Number(income.amount_qar) : null;
   const salaryMonth = income ? income.month.slice(0, 7) : null;
   const carriedOver = salaryMonth != null && salaryMonth !== month;
-  // A carried-over salary pays for every month since it was saved, so the
-  // cards and balance cover that whole span. Without a salary: just this month.
-  const sinceSalaryQuery = useMonthlyTotalsRange(salaryMonth ?? month, month);
+  // Running balance: every salary deposited so far, minus everything spent
+  // since the first one. The cards cover the same span. Without a salary: just this month.
+  const deposits = depositedSalaries(incomes.data ?? [], month);
+  const sinceSalaryQuery = useMonthlyTotalsRange(deposits?.firstMonth ?? month, month);
   const loading = incomes.isLoading || sinceSalaryQuery.isLoading;
 
   const sinceSalary = sumTotals(sinceSalaryQuery.data ?? []);
-  const balance = computeBalance(salaryQar, sinceSalary);
+  const balance = computeBalance(deposits?.totalQar ?? null, sinceSalary);
+  const cash = computeCash(sinceSalary);
   const zakatQar = computeZakat(salaryQar ?? 0);
 
   // Live rate for PKR equivalents; fall back to the rate saved with the salary.
@@ -80,8 +88,20 @@ export function DashboardView() {
       <PageHeader
         title={firstName ? `Hi, ${firstName}` : "Dashboard"}
         description={`Your money for ${monthLabel(month)}`}
-        actions={<MonthPicker />}
+        actions={
+          <>
+            <Button onClick={() => setDepositOpen(true)} className="h-9">
+              <PlusIcon /> Deposit
+            </Button>
+            <Button variant="outline" onClick={() => setWithdrawOpen(true)} className="h-9">
+              <MinusIcon /> Withdraw
+            </Button>
+            <MonthPicker />
+          </>
+        }
       />
+      <DepositDialog open={depositOpen} onOpenChange={setDepositOpen} month={month} />
+      <WithdrawDialog open={withdrawOpen} onOpenChange={setWithdrawOpen} month={month} />
 
       {!loading && salaryQar == null && (
         <Card className="flex-row items-center gap-4 border-dashed bg-primary/5 p-4 ring-primary/20">
@@ -142,18 +162,35 @@ export function DashboardView() {
           </div>
         </StatCard>
         <StatCard
-          title="Balance"
+          title="Balance (card)"
           icon={ScaleIcon}
           loading={loading}
           footer={
             salaryQar == null
               ? "Shows 0 until a salary is saved"
-              : carriedOver
-                ? `Salary − everything spent since ${shortMonthLabel(income!.month)}`
-                : "Salary − expenses − sent − savings"
+              : `Salaries${sinceSalary.sideIncomeQar > 0 ? " + side income" : ""} − everything spent since ${shortMonthLabel(deposits!.firstMonth)}`
           }
         >
           <AmountStack size="lg" primary={balance} primaryCurrency="QAR" secondary={pkr(balance)} secondaryCurrency="PKR" />
+          {sinceSalary.sideIncomeQar > 0 && (
+            <p className="mt-1 text-xs font-medium text-success num">
+              Includes {money.qar(sinceSalary.sideIncomeQar)} side income
+            </p>
+          )}
+          {(sinceSalary.withdrawnQar > 0 || cash !== 0) && (
+            <p className="mt-1 text-xs font-medium num">
+              Cash in hand: {money.qar(cash)}
+              <span className="font-normal text-muted-foreground"> · {money.qar(sinceSalary.withdrawnQar)} withdrawn</span>
+            </p>
+          )}
+          {sinceSalary.lentQar > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground num">
+              <Link href="/debt" className="hover:underline">
+                {money.qar(sinceSalary.lentQar)} lent out
+                {sinceSalary.lentBackQar > 0 && ` · ${money.qar(sinceSalary.lentBackQar)} received back`}
+              </Link>
+            </p>
+          )}
         </StatCard>
       </div>
 
@@ -167,7 +204,7 @@ export function DashboardView() {
         ))}
       </div>
 
-      {salaryQar != null && salaryQar > 0 && !loading && <SpendingBar salary={salaryQar} totals={sinceSalary} balance={balance} />}
+      {salaryQar != null && salaryQar > 0 && !loading && <SpendingBar salary={deposits!.totalQar} totals={sinceSalary} balance={balance} />}
 
       <RateNote />
     </div>
@@ -178,13 +215,17 @@ export function DashboardView() {
 function SpendingBar({ salary, totals, balance }: { salary: number; totals: MonthTotals; balance: number }) {
   const money = useMoney();
   const parts = [
-    { label: "Expenses", value: totals.expensesQar, className: "bg-chart-1" },
+    // Cash expenses are paid from withdrawn cash, so only card expenses count here.
+    { label: "Expenses", value: totals.expensesQar - totals.cashExpensesQar, className: "bg-chart-1" },
+    { label: "Withdrawn", value: totals.withdrawnQar, className: "bg-chart-5" },
     { label: "Sent", value: totals.sentQar, className: "bg-chart-2" },
     { label: "Personal savings", value: totals.personalSavingsQar, className: "bg-chart-3" },
     { label: "Family savings", value: totals.familySavingsQar, className: "bg-chart-4" },
+    // Only what is still out: money received back is in the balance again.
+    { label: "Lent", value: Math.max(0, totals.lentQar - totals.lentBackQar), className: "bg-chart-5" },
     { label: "Left", value: Math.max(0, balance), className: "bg-muted-foreground/25" },
   ];
-  const base = Math.max(salary, parts.reduce((s, p) => s + p.value, 0));
+  const base = Math.max(salary + totals.sideIncomeQar, parts.reduce((s, p) => s + p.value, 0));
 
   return (
     <Card className="gap-3 p-4">
@@ -199,8 +240,8 @@ function SpendingBar({ salary, totals, balance }: { salary: number; totals: Mont
           ) : null,
         )}
       </div>
-      <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-5">
-        {parts.map((p) => (
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3 lg:grid-cols-6">
+        {parts.filter((p) => p.label !== "Lent" || p.value > 0).map((p) => (
           <li key={p.label} className="flex items-center gap-1.5">
             <span className={`size-2.5 shrink-0 rounded-full ${p.className}`} />
             <span className="text-muted-foreground">{p.label}</span>
